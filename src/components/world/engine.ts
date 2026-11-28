@@ -515,33 +515,54 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
 
   // Pointer: tilt the shape towards it, push and stir dots. Drag a stage to turn it.
   const pointer = { x: -1e4, y: -1e4, lx: -1e4, ly: -1e4, nx: 0, ny: 0, on: 0, target: 0, vx: 0, vy: 0 };
-  const spin = { yaw: 0, pitch: 0, vyaw: 0, dragging: false, lastX: 0, lastY: 0 };
+  // A touch on a stage is only a drag once it clearly goes sideways; until then (and if it
+  // goes up or down) it is the page's scroll, and the shape is left alone.
+  const spin = { yaw: 0, pitch: 0, vyaw: 0, dragging: false, pending: false, touch: false, lastX: 0, lastY: 0, x0: 0, y0: 0 };
   const onMove = (e: PointerEvent) => {
     pointer.x = e.clientX;
     pointer.y = e.clientY;
     pointer.nx = (e.clientX / vw) * 2 - 1;
     pointer.ny = (e.clientY / vh) * 2 - 1;
+    if (spin.pending) {
+      const ax = Math.abs(e.clientX - spin.x0);
+      const ay = Math.abs(e.clientY - spin.y0);
+      if (ax > 10 && ax > ay * 1.5) {
+        spin.pending = false;
+        spin.dragging = true;
+        root.dataset.dragging = "true";
+      } else if (ay > 10) {
+        spin.pending = false;
+      }
+    }
     pointer.target = e.pointerType === "mouse" || spin.dragging ? 1 : 0;
     if (spin.dragging) {
       const dx = e.clientX - spin.lastX;
       const dy = e.clientY - spin.lastY;
-      spin.lastX = e.clientX;
-      spin.lastY = e.clientY;
       spin.vyaw = dx * 0.008;
       spin.yaw += dx * 0.008;
-      spin.pitch = clamp(spin.pitch + dy * 0.005, -0.8, 0.8);
+      // Touch turns the shape sideways only, so a drag never fights the scroll.
+      if (!spin.touch) spin.pitch = clamp(spin.pitch + dy * 0.005, -0.8, 0.8);
     }
+    spin.lastX = e.clientX;
+    spin.lastY = e.clientY;
   };
   const onLeave = () => (pointer.target = 0);
   const onDown = (e: PointerEvent) => {
     if ((e.target as Element | null)?.closest("[data-drag]")) {
+      spin.touch = e.pointerType !== "mouse";
+      spin.lastX = spin.x0 = e.clientX;
+      spin.lastY = spin.y0 = e.clientY;
+      if (spin.touch) {
+        spin.pending = true;
+        return;
+      }
       spin.dragging = true;
-      spin.lastX = e.clientX;
-      spin.lastY = e.clientY;
       root.dataset.dragging = "true";
     }
   };
   const onUp = (e: PointerEvent) => {
+    const wasPending = spin.pending;
+    spin.pending = false;
     if (spin.dragging) {
       spin.dragging = false;
       delete root.dataset.dragging;
@@ -550,7 +571,7 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     }
     // A click on empty page sends a ring through the dots.
     const target = e.target as Element | null;
-    if (e.pointerType !== "mouse" || target?.closest("a, button, input, [role=tab], table, video")) return;
+    if (wasPending || e.pointerType !== "mouse" || target?.closest("a, button, input, [role=tab], table, video")) return;
     velU.uShock.value = [(e.clientX - vw / 2) * wpp, -(e.clientY - vh / 2) * wpp, time, 1];
   };
   window.addEventListener("pointermove", onMove, { passive: true });

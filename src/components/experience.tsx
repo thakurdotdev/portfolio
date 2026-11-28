@@ -272,7 +272,7 @@ function Chapter({
         {c.headline}
       </h3>
       <p className="mt-3 text-body text-muted lg:hidden">{c.context}</p>
-      <div id={`stage-exp-${c.id}`} data-drag="" className="stage -mx-5 mt-6 aspect-[5/4] sm:-mx-8 lg:hidden" aria-hidden="true" />
+      <div id={`stage-exp-${c.id}`} data-drag="" className="stage stage-phone -mx-5 mt-6 sm:-mx-8 lg:hidden" aria-hidden="true" />
       <p className="lead mt-6 max-w-[38ch] lg:mt-5">{c.body}</p>
       <Facts items={c.facts} className="chapter-facts mt-8 lg:mt-7" />
       {c.link && (

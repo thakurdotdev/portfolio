@@ -391,6 +391,26 @@ html[data-intro="play"] .scene-labels {
   touch-action: pan-y;
 }
 
+/* Phones: a chapter's stage sticks under the header while its text scrolls up beneath it, so
+   the fact that lights up and the step that lights it are on screen together. It lets go
+   at the end of the chapter. */
+.stage-phone {
+  aspect-ratio: 5 / 4;
+}
+
+@media (max-width: 1023.98px) {
+  [data-webgl="on"] .stage-phone {
+    position: sticky;
+    top: 4rem;
+    z-index: 1;
+    aspect-ratio: auto;
+    height: min(80vw, 42svh);
+    background: var(--bg);
+    /* The text slides under a soft edge, not a hard line. */
+    box-shadow: 0 12px 12px -6px var(--bg);
+  }
+}
+
 [data-webgl="on"] .stage[data-drag] {
   cursor: grab;
 }

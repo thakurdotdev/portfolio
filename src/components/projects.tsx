@@ -183,7 +183,7 @@ function ProjectText({
       <p className="hidden text-meta leading-5 text-muted lg:block">{project.architecture}</p>
 
       {/* The phone layout's stage. Hidden on wide screens, where the shared one takes over. */}
-      <div id={`stage-${slug}`} data-drag="" className="stage -mx-5 mt-6 aspect-[5/4] sm:-mx-8 lg:hidden" aria-hidden="true" />
+      <div id={`stage-${slug}`} data-drag="" className="stage stage-phone -mx-5 mt-6 sm:-mx-8 lg:hidden" aria-hidden="true" />
 
       <p className="lead mt-6 max-w-[34ch] lg:mt-5">{project.blurb}</p>
 
