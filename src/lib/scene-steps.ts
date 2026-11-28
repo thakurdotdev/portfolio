@@ -100,7 +100,7 @@ export const scripts: Record<string, SceneScript> = {
     ],
     still: 3,
     labels: [
-      { text: "sync room", at: [-0.24, 0.5, -0.12], side: "left" },
+      { text: "sync room", at: [0, 0.55, -0.2], side: "above" },
       { text: "WebRTC call", at: [0, 0.7, 0], side: "above", step: 1 },
       { text: "pause, for all", at: [0.81, 0.15, 0], side: "below", step: 2 },
     ],
