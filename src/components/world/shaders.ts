@@ -21,13 +21,12 @@ uniform float uGrid;    // portrait grid cells across the stage
 uniform float uWpp;     // world units per CSS pixel
 uniform float uSize;    // base dot size, CSS px
 uniform vec2 uRot;      // yaw, pitch from the pointer and dragging
-uniform int uKindA;
-uniform int uKindB;
-uniform vec3 uStageA;   // xy: centre, z: radius, world units
-uniform vec3 uStageB;
-uniform float uAlphaA;
+uniform int uKindB;     // the scene the dots are heading for, or in
+uniform vec3 uStageB;   // xy: centre, z: radius, world units
 uniform float uAlphaB;
 uniform float uSwitch;  // when the current scene started
+uniform sampler2D tFly; // per dot, for the last switch: xyz where it left from (stage space), w seed + distance
+uniform float uFlyOn;   // 1 when the last switch matched dots to targets and they fly there
 uniform float uRoomStart; // when the SyncVibe room last came on, so its story starts at the top
 uniform sampler2D tSeed;
 uniform sampler2D tExtra;
@@ -40,8 +39,9 @@ uniform vec2 uCursor;   // where the cursor is, unit space
 
 const float TAU = 6.28318530718;
 
-vec4 sd;          // random seeds
-vec4 ex;          // x: dust test, y: delay, z: spare, w: stiffness
+vec4 sd;          // random seeds, of the seed this dot plays in the current scene
+vec4 ex;          // the dot's own: x dust test, y delay, z stream, w stiffness
+vec4 fl;          // tFly
 vec4 pt;          // portrait: xyz, tone (-1 when unused)
 vec4 ck;          // clock: xyz, w: 0.13 unlit, 1 lit, 2 lit colon
 vec4 tx;          // boot text: xyz, w: character index, -1 for the cursor
@@ -766,27 +766,46 @@ vec3 form(int k, float t, out float s, out float a) {
   return (sd.xyz - 0.5) * vec3(5.0, 3.0, 4.0);
 }
 
+/* The seed a dot plays in the current scene. At a switch every dot is given the target
+   nearest to where it is (engine.ts matches them), so it takes over that target's seed. */
+void loadSeed(vec2 suv, float id) {
+  sd = texture2D(tSeed, suv);
+  pt = texture2D(tPortrait, suv);
+  ck = texture2D(tClock, suv);
+  tx = texture2D(tText, suv);
+  aId = id;
+}
+
 void loadDot(vec2 uv) {
-  sd = texture2D(tSeed, uv);
   ex = texture2D(tExtra, uv);
-  pt = texture2D(tPortrait, uv);
-  ck = texture2D(tClock, uv);
-  tx = texture2D(tText, uv);
-  aId = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
+  fl = texture2D(tFly, uv);
+  float id = floor(fl.w);
+  loadSeed((vec2(mod(id, resolution.x), floor(id / resolution.x)) + 0.5) / resolution.xy, id);
 }
 
-/* Each dot leaves for the new scene a little after the last. */
-bool headingToB() {
-  return (uTime - uSwitch) > ex.y * 0.5;
-}
-
-vec3 target(bool toB, float t, out float s, out float a) {
-  vec3 st = toB ? uStageB : uStageA;
+vec3 target(int k, vec3 st, float alpha, float t, out float s, out float a) {
   gRadius = st.z;
-  vec3 p = form(toB ? uKindB : uKindA, t, s, a);
-  a *= toB ? uAlphaB : uAlphaA;
+  vec3 p = form(k, t, s, a);
+  a *= alpha;
   mat3 turn = rotY(uRot.x) * rotX(uRot.y);
   return vec3(st.xy, 0.0) + turn * p * st.z;
+}
+
+vec3 target(float t, out float s, out float a) {
+  return target(uKindB, uStageB, uAlphaB, t, s, a);
+}
+
+/*
+ * The flight from the last scene to this one, 0 to 1, or 1 once landed. Each dot leaves a
+ * moment after the switch, the far ones first and for longer, so they all land at about the
+ * same time (0.65 to 0.9 s) and the shape comes into focus at once.
+ */
+float flight() {
+  if (uFlyOn < 0.5) return 1.0;
+  float dn = fract(fl.w) / 0.9;
+  float delay = (1.0 - dn) * 0.14 + ex.y * 0.06;
+  float dur = 0.52 + 0.28 * dn;
+  return clamp((uTime - uSwitch - delay) / dur, 0.0, 1.0);
 }
 `;
 
@@ -796,22 +815,33 @@ uniform float uSnap;
 uniform vec3 uPointer;     // xy world, z strength
 uniform vec2 uPointerVel;  // world units per second
 uniform vec4 uShock;       // xy world, start time, strength
+uniform float uProbe;      // 1: write where each seed's target is in scene P, for matching
+uniform int uKindP;
+uniform vec3 uStageP;
+uniform float uAlphaP;
 ${FORMS}
 
 void main() {
   vec2 uv = gl_FragCoord.xy / resolution.xy;
+  float s, a;
+  if (uProbe > 0.5) {
+    // Not part of the simulation: one pass at a switch, read back by engine.ts.
+    ex = texture2D(tExtra, uv);
+    loadSeed(uv, floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x));
+    vec3 T = target(uKindP, uStageP, uAlphaP, uTime, s, a);
+    gl_FragColor = vec4(T, a);
+    return;
+  }
   loadDot(uv);
   vec4 P = texture2D(tPos, uv);
   vec4 V = texture2D(tVel, uv);
 
-  float s, a;
-  bool toB = headingToB();
-  vec3 T = target(toB, uTime, s, a);
+  vec3 T = target(uTime, s, a);
   vec3 d = T - P.xyz;
 
   // A spring, a little loose, so dots overshoot and settle. Typed characters snap into
   // their LEDs instead, so the command stays legible while it is typed.
-  bool typing = (toB ? uKindB : uKindA) == 13;
+  bool typing = uKindB == 13;
   float stiff = typing ? 2.6 : 1.0;
   float k = mix(48.0, 96.0, ex.w) * stiff;
   float c = mix(8.0, 11.5, ex.w) * sqrt(stiff) * (typing ? 1.25 : 1.0);
@@ -842,6 +872,9 @@ void main() {
 
   vec3 v = V.xyz + acc * uDt;
   float size = mix(V.w, s, 1.0 - exp(-uDt * 9.0));
+  // In flight the path sets the position (see POSITION); the spring takes over on landing,
+  // where the path comes to rest.
+  if (flight() < 1.0) v = vec3(0.0);
   if (uSnap > 0.5) {
     v = vec3(0.0);
     size = s;
@@ -853,8 +886,7 @@ void main() {
 export const POSITION = /* glsl */ `
 uniform float uDt;
 uniform float uSnap;
-uniform vec3 uShiftA;      // how far each stage moved on screen this frame
-uniform vec3 uShiftB;
+uniform vec3 uShiftB;      // how far the stage moved on screen this frame
 ${FORMS}
 
 void main() {
@@ -863,14 +895,30 @@ void main() {
   vec4 P = texture2D(tPos, uv);
   vec4 V = texture2D(tVel, uv);
 
-  bool toB = headingToB();
   float s, a, s0, a0;
-  vec3 T = target(toB, uTime, s, a);
-  vec3 T0 = target(toB, uTime - 0.03, s0, a0);
+  vec3 T = target(uTime, s, a);
+  vec3 T0 = target(uTime - 0.03, s0, a0);
 
   // Dots ride along with their stage as the page scrolls.
-  vec3 p = P.xyz + V.xyz * uDt + (toB ? uShiftB : uShiftA);
+  vec3 p = P.xyz + V.xyz * uDt + uShiftB;
   float alpha = mix(P.w, a, 1.0 - exp(-uDt * 7.0));
+
+  float fu = flight();
+  if (fu < 1.0) {
+    // A slight curve from where the dot left to its target, in one of three loose streams
+    // that bend by different amounts. Fast out, slow in: the shape snaps into focus.
+    vec3 S0 = vec3(uStageB.xy + fl.xy, fl.z);
+    vec3 dl = T - S0;
+    float len = length(dl.xy);
+    vec2 perp = len > 1e-4 ? vec2(-dl.y, dl.x) / len : vec2(0.0);
+    float stream = floor(ex.z * 3.0);
+    float bend = (stream < 0.5 ? -0.3 : stream < 1.5 ? 0.08 : 0.34) + (fract(ex.z * 7.0) - 0.5) * 0.08;
+    vec3 ctrl = (S0 + T) * 0.5 + vec3(perp * bend * len, (stream - 1.0) * 0.12 * len);
+    float e = 1.0 - pow(1.0 - fu, 4.0);
+    p = bez(S0, ctrl, T, e);
+    // Dimmer mid-air, so the in-between reads as motion, not as a cloud.
+    alpha = mix(P.w, a * (1.0 - 0.4 * sin(3.14159 * e)), 1.0 - exp(-uDt * 10.0));
+  }
 
   // Shapes that loop (traffic, build logs, chat) wrap around: jump, unseen, to the start.
   if (uSnap > 0.5) {

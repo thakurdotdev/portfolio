@@ -1,6 +1,7 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  ClampToEdgeWrapping,
   DataTexture,
   FloatType,
   HalfFloatType,
@@ -180,6 +181,11 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
   const tClock = dataTexture(clockData, S);
   const textData = new Float32Array(N * 4);
   const tText = dataTexture(textData, S);
+  // Per dot, for the last switch: where it left from (stage space) and which seed it plays,
+  // plus how far it has to go. Until the first match every dot plays its own seed.
+  const flyData = new Float32Array(N * 4);
+  for (let i = 0; i < N; i++) flyData[i * 4 + 3] = i;
+  const tFly = dataTexture(flyData, S);
 
   // World units per CSS pixel on the z = 0 plane.
   let vw = 0;
@@ -225,13 +231,12 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     uWpp: { value: wpp },
     uSize: { value: SIZE },
     uRot: { value: [0, 0] },
-    uKindA: { value: 1 },
     uKindB: { value: 1 },
-    uStageA: { value: [0, 0, 1] },
     uStageB: { value: [0, 0, 1] },
-    uAlphaA: { value: 1 },
     uAlphaB: { value: 1 },
     uSwitch: { value: -10 },
+    tFly: { value: tFly },
+    uFlyOn: { value: 0 },
     uRoomStart: { value: 0 },
     uDt: { value: 1 / 60 },
     uSnap: { value: reduce ? 1 : 0 },
@@ -248,8 +253,12 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     uPointer: { value: [0, 0, 0] },
     uPointerVel: { value: [0, 0] },
     uShock: { value: [0, 0, -10, 0] },
+    uProbe: { value: 0 },
+    uKindP: { value: 0 },
+    uStageP: { value: [0, 0, 1] },
+    uAlphaP: { value: 1 },
   };
-  const posU = { uShiftA: { value: [0, 0, 0] }, uShiftB: { value: [0, 0, 0] } };
+  const posU = { uShiftB: { value: [0, 0, 0] } };
   Object.assign(velVar.material.uniforms, shared, velU);
   Object.assign(posVar.material.uniforms, shared, posU);
   if (gpu.init() !== null) {
@@ -286,6 +295,122 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
   if (renderer.extensions.has("KHR_parallel_shader_compile") || root.dataset.intro !== "play" || reduce) {
     compileFull();
   }
+
+  /*
+   * Matching, at each switch: every dot is given the target nearest to where it is, so dots
+   * travel short distances instead of crossing the stage. One pass writes where every seed's
+   * target is in the new scene (the velocity pass in probe mode, so no other program), both
+   * that and the current positions are read back without stalling, and the CPU pairs them
+   * up by sorting: into vertical strips by x, then by y inside each strip, rank to rank.
+   * Visible dots are paired with visible targets first, so hidden ones never fly in from
+   * one point. It costs a sort of the dots once per switch and nothing per frame.
+   */
+  const probeRT = floatRT
+    ? gpu.createRenderTarget(S, S, ClampToEdgeWrapping, ClampToEdgeWrapping, NearestFilter, NearestFilter)
+    : null;
+  const readPos = new Float32Array(N * 4);
+  const readTarget = new Float32Array(N * 4);
+  const keys = new Float64Array(N);
+  const ord = new Int32Array(N);
+  const SHIFT = 32768;
+
+  /* Sorts `idx` (indices into `pos`) in place by one coordinate. */
+  const sortBy = (idx: Int32Array, pos: Float32Array, axis: number, lo: number, hi: number) => {
+    const n = idx.length;
+    if (n < 2) return;
+    const k = keys.subarray(0, n);
+    const span = hi - lo || 1;
+    for (let j = 0; j < n; j++) {
+      const q = Math.floor(clamp((pos[idx[j] * 4 + axis] - lo) / span, 0, 1) * 1048575);
+      k[j] = q * SHIFT + j;
+    }
+    k.sort();
+    const tmp = ord.subarray(0, n);
+    for (let j = 0; j < n; j++) tmp[j] = idx[k[j] % SHIFT];
+    idx.set(tmp);
+  };
+
+  /* Pairs a[i] with b[i] for two equal-sized sets: strips by x, then by y. */
+  const pairUp = (a: Int32Array, b: Int32Array, box: number[], out: (dot: number, seed: number) => void) => {
+    const n = a.length;
+    const strips = Math.max(1, Math.round(Math.sqrt(n / 5)));
+    sortBy(a, readPos, 0, box[0], box[1]);
+    sortBy(b, readTarget, 0, box[0], box[1]);
+    for (let s = 0; s < strips; s++) {
+      const from = Math.floor((s * n) / strips);
+      const to = Math.floor(((s + 1) * n) / strips);
+      const sa = a.subarray(from, to);
+      const sb = b.subarray(from, to);
+      sortBy(sa, readPos, 1, box[2], box[3]);
+      sortBy(sb, readTarget, 1, box[2], box[3]);
+      for (let j = 0; j < sa.length; j++) out(sa[j], sb[j]);
+    }
+  };
+
+  /* Every `step`-th of `from`, `count` in all, and the rest. */
+  const pick = (from: Int32Array, count: number): [Int32Array, Int32Array] => {
+    const chosen = new Int32Array(count);
+    const rest = new Int32Array(from.length - count);
+    let c = 0;
+    let r = 0;
+    for (let j = 0; j < from.length; j++) {
+      if (c < count && Math.floor(((c + 0.5) * from.length) / count) === j) chosen[c++] = from[j];
+      else rest[r++] = from[j];
+    }
+    return [chosen, rest.subarray(0, r)];
+  };
+
+  const match = (stage: [number, number, number]) => {
+    const visible = (buf: Float32Array) => slots.filter((i) => buf[i * 4 + 3] > 0.04);
+    const hidden = (buf: Float32Array) => slots.filter((i) => !(buf[i * 4 + 3] > 0.04));
+    const aVis = visible(readPos);
+    const aHid = hidden(readPos);
+    const bVis = visible(readTarget);
+    const bHid = hidden(readTarget);
+    let lo = Infinity;
+    let hi = -Infinity;
+    let bot = Infinity;
+    let top = -Infinity;
+    for (const i of slots) {
+      for (const buf of [readPos, readTarget]) {
+        const x = buf[i * 4];
+        const y = buf[i * 4 + 1];
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+        if (y < bot) bot = y;
+        if (y > top) top = y;
+      }
+    }
+    const box = [lo, hi, bot, top];
+    const reach = Math.max(stage[2], 0.4) * 2.5;
+    // fly: from where it is. appear: a hidden dot that becomes visible shows up in place.
+    const assign = (fly: boolean) => (dot: number, seed: number) => {
+      const o = dot * 4;
+      const t = seed * 4;
+      const [src, at] = fly ? [readPos, o] : [readTarget, t];
+      flyData[o] = src[at] - stage[0];
+      flyData[o + 1] = src[at + 1] - stage[1];
+      flyData[o + 2] = src[at + 2];
+      const dn = fly ? clamp(Math.hypot(readTarget[t] - readPos[o], readTarget[t + 1] - readPos[o + 1]) / reach, 0, 1) : 0;
+      flyData[o + 3] = seed + dn * 0.9;
+    };
+    if (aVis.length >= bVis.length) {
+      const [moving, spare] = pick(aVis, bVis.length);
+      pairUp(moving, bVis, box, assign(true));
+      const rest = new Int32Array(spare.length + aHid.length);
+      rest.set(spare);
+      rest.set(aHid, spare.length);
+      pairUp(rest, bHid, box, assign(true));
+    } else {
+      const [reached, extra] = pick(bVis, aVis.length);
+      pairUp(aVis, reached, box, assign(true));
+      const rest = new Int32Array(extra.length + bHid.length);
+      rest.set(extra);
+      rest.set(bHid, extra.length);
+      pairUp(aHid, rest, box, assign(false));
+    }
+    tFly.needsUpdate = true;
+  };
 
   // What is drawn: one point per texel.
   const refs = new Float32Array(N * 2);
@@ -423,10 +548,10 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
   let time = 0;
   let started = false;
   let current = 0;
-  let previous = 0;
+  // A switch waiting on its match (the index of the scene), or -1.
+  let matching = -1;
   // The scene the SyncVibe room's story was last started for.
   let roomFor = -2;
-  let lastA: [number, number, number] | null = null;
   let lastB: [number, number, number] | null = null;
   let state: SceneState | null = null;
   let visible = !document.hidden;
@@ -496,7 +621,7 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
       bootLayout = layoutBoot(lines, textData, slots, vw / vh);
       tText.needsUpdate = true;
       shared.uChars.value = bootLayout.chars;
-      current = previous = BOOT;
+      current = BOOT;
       if (!compiled) {
         posVar.material = bootPos;
         velVar.material = bootVel;
@@ -504,7 +629,7 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
       // Every dot starts where the loading caret was, in the middle of the screen.
       burst([0, 0, 0.0001]);
     } else {
-      current = previous = state.active;
+      current = state.active;
       if (root.dataset.intro === "play") root.dataset.intro = "done";
       if (!reduce) burst(stageOf(state.scenes[current]));
     }
@@ -520,6 +645,58 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     .catch(() => {});
   if (root.dataset.intro === "play") start();
   else Promise.all([compileFull(), Promise.race([photoReady, new Promise((r) => setTimeout(r, 1500))])]).then(start);
+
+  const spec = (i: number) =>
+    i === BOOT || !state
+      ? { kind: KINDS.boot, stage: bootStage(), alpha: 1 }
+      : { kind: KINDS[state.scenes[i].kind] ?? 0, stage: stageOf(state.scenes[i]), alpha: state.scenes[i].alpha };
+
+  const switchTo = (i: number, flying: boolean) => {
+    matching = -1;
+    current = i;
+    shared.uSwitch.value = time;
+    shared.uFlyOn.value = flying ? 1 : 0;
+    lastB = null;
+  };
+
+  /* A new scene: match the dots to it, then send them. Until the match is back (a frame or
+     two) they stay in the last scene. */
+  const beginSwitch = (i: number) => {
+    if (reduce || !probeRT || posVar.material !== fullPos) {
+      switchTo(i, false);
+      return;
+    }
+    matching = i;
+    const next = spec(i);
+    velU.uKindP.value = next.kind;
+    velU.uStageP.value = next.stage;
+    velU.uAlphaP.value = next.alpha;
+    velU.uProbe.value = 1;
+    gpu.doRenderTarget(velVar.material, probeRT);
+    velU.uProbe.value = 0;
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done || disposed) return;
+      done = true;
+      if (ok) {
+        try {
+          match(next.stage);
+        } catch {
+          ok = false;
+        }
+      }
+      switchTo(i, ok);
+    };
+    // A hidden tab can hold the readback up; never let a switch wait on it.
+    window.setTimeout(() => finish(false), 250);
+    Promise.all([
+      renderer.readRenderTargetPixelsAsync(gpu.getCurrentRenderTarget(posVar), 0, 0, S, S, readPos),
+      renderer.readRenderTargetPixelsAsync(probeRT, 0, 0, S, S, readTarget),
+    ]).then(
+      () => finish(true),
+      () => finish(false),
+    );
+  };
 
   const stopTick = addTick((_now, dtMs) => {
     if (!visible || !state || !started) return;
@@ -545,41 +722,23 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
       shared.uCursor.value = bootLayout.cursors[typed];
       // Also hand over if the page's own watchdog already ended the intro.
       if ((compiled && bt > TYPE_AT + bootLayout.chars * PER_CHAR + HOLD) || root.dataset.intro !== "play") {
-        previous = BOOT;
-        current = s.active;
-        shared.uSwitch.value = time;
-        lastA = lastB;
         root.dataset.intro = "done";
+        if (matching < 0) beginSwitch(s.active);
       }
-    } else if (s.active !== current) {
-      // A new scene: dots that had not yet left for the last one now leave from where it is.
-      previous = current;
-      current = s.active;
-      shared.uSwitch.value = time;
-      lastA = lastB;
+    } else if (s.active !== current && matching < 0) {
+      beginSwitch(s.active);
     }
     if (current !== roomFor) {
       // The room tells a ten-second story: start it from the top each time it comes on.
       roomFor = current;
       if (current !== BOOT && s.scenes[current]?.kind === "room") shared.uRoomStart.value = time;
     }
-    const spec = (i: number) =>
-      i === BOOT
-        ? { kind: KINDS.boot, stage: bootStage(), alpha: 1 }
-        : { kind: KINDS[s.scenes[i].kind] ?? 0, stage: stageOf(s.scenes[i]), alpha: s.scenes[i].alpha };
-    const A = spec(previous);
     const B = spec(current);
-    const stA = A.stage;
     const stB = B.stage;
-    posU.uShiftA.value = lastA ? [stA[0] - lastA[0], stA[1] - lastA[1], 0] : [0, 0, 0];
     posU.uShiftB.value = lastB ? [stB[0] - lastB[0], stB[1] - lastB[1], 0] : [0, 0, 0];
-    lastA = stA;
     lastB = stB;
-    shared.uKindA.value = A.kind;
     shared.uKindB.value = B.kind;
-    shared.uStageA.value = stA;
     shared.uStageB.value = stB;
-    shared.uAlphaA.value = A.alpha;
     shared.uAlphaB.value = B.alpha;
 
     // Pointer, and how fast it is moving.
@@ -648,6 +807,8 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     tPortrait.dispose();
     tClock.dispose();
     tText.dispose();
+    tFly.dispose();
+    probeRT?.dispose();
     renderer.dispose();
   };
 
