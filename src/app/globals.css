@@ -102,14 +102,24 @@ html[data-intro="done"] .boot-cover {
   --color-line: color-mix(in oklab, var(--fg) 12%, transparent);
   --color-line-strong: color-mix(in oklab, var(--fg) 24%, transparent);
   --color-soft: color-mix(in oklab, var(--fg) 5%, transparent);
+}
 
-  /* The small end of the type scale. Everything under the display sizes uses one of these. */
+/* The small end of the type scale. Everything under the display sizes uses one of these.
+   Not inline, so the steps can grow on wide screens, where body copy read too small. */
+@theme {
   --text-label: 0.75rem;
   --text-label--line-height: 1.4;
   --text-meta: 0.875rem;
   --text-meta--line-height: 1.5;
   --text-body: 0.9375rem;
   --text-body--line-height: 1.6;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-meta: 0.9375rem;
+    --text-body: 1.0625rem;
+  }
 }
 
 @layer base {
@@ -314,7 +324,7 @@ html[data-intro="done"] .boot-cover {
   position: absolute;
   top: 0;
   left: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
   font-size: 0.75rem;
   line-height: 1;
   color: var(--muted);

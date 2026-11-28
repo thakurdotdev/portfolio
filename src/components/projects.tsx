@@ -222,7 +222,7 @@ function ProjectText({
                 {
                   term: "Running now",
                   value: (
-                    <span className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-label leading-[inherit] text-fg">
+                    <span className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-label leading-[inherit] text-fg lg:text-meta">
                       {processes.map((p) => (
                         <span key={p.id} className="flex items-center gap-1.5 whitespace-nowrap">
                           <span className="dot" aria-hidden="true" />
