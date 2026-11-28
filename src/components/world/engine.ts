@@ -18,6 +18,7 @@ import {
 import { GPUComputationRenderer } from "three/examples/jsm/misc/GPUComputationRenderer.js";
 import { getClockTime } from "@/lib/clock-time";
 import { onScenes, stageRect, type Rect, type SceneInfo, type SceneState } from "@/lib/scenes";
+import { rotX, rotY, scripts, stepAt, type SceneLabel, type SceneScript } from "@/lib/scene-steps";
 import { addTick } from "@/lib/ticker";
 import { layoutBoot, type BootLayout } from "./boot-text";
 import { loadPortrait, samplePortrait } from "./portrait";
@@ -237,7 +238,9 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     uSwitch: { value: -10 },
     tFly: { value: tFly },
     uFlyOn: { value: 0 },
-    uRoomStart: { value: 0 },
+    uStory: { value: 0 },
+    uLoop: { value: 0 },
+    uStepW: { value: [1, 1, 1, 1] },
     uDt: { value: 1 / 60 },
     uSnap: { value: reduce ? 1 : 0 },
     tSeed: { value: tSeed },
@@ -433,6 +436,8 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     uDpr: { value: dpr },
     uDust: { value: DUST },
     uSize: shared.uSize,
+    uInk: { value: [1, 1] },
+    uFlow: { value: [1, 1, 1] },
   };
   const material = new ShaderMaterial({
     vertexShader: VERT,
@@ -481,7 +486,31 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     shared.uGrid.value = samplePortrait(photo, portraitData, slots, !root.classList.contains("dark"));
     tPortrait.needsUpdate = true;
   };
-  const themeWatch = new MutationObserver(fillPortrait);
+
+  /*
+   * The theme: dots draw a little stronger on the light theme, where they read fainter, and
+   * the accent (--flow) is converted for the canvas. The canvas is difference-blended, so to
+   * show colour C over background B it draws |B - C|: B - C on light, B + C on dark.
+   */
+  const hex = (v: string) => {
+    const m = v.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!m) return null;
+    const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  };
+  const applyTheme = () => {
+    const light = !root.classList.contains("dark");
+    drawU.uInk.value = light ? [1.4, 1.12] : [1, 1];
+    const css = getComputedStyle(root);
+    const bg = hex(css.getPropertyValue("--bg"));
+    const flow = hex(css.getPropertyValue("--flow"));
+    if (bg && flow) drawU.uFlow.value = flow.map((c, i) => clamp(light ? bg[i] - c : bg[i] + c, 0, 1));
+  };
+  applyTheme();
+  const themeWatch = new MutationObserver(() => {
+    fillPortrait();
+    applyTheme();
+  });
   themeWatch.observe(root, { attributes: true, attributeFilter: ["class"] });
 
   // Pointer: tilt the shape towards it, push and stir dots. Drag a stage to turn it.
@@ -550,8 +579,6 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
   let current = 0;
   // A switch waiting on its match (the index of the scene), or -1.
   let matching = -1;
-  // The scene the SyncVibe room's story was last started for.
-  let roomFor = -2;
   let lastB: [number, number, number] | null = null;
   let state: SceneState | null = null;
   let visible = !document.hidden;
@@ -656,7 +683,91 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     current = i;
     shared.uSwitch.value = time;
     shared.uFlyOn.value = flying ? 1 : 0;
+    // Every part lands at full strength; the ones outside the first step then ease back.
+    shared.uStepW.value = [1, 1, 1, 1];
     lastB = null;
+  };
+
+  /*
+   * The story of the current scene (lib/scene-steps.ts): its clock starts as the dots land.
+   * The step that is playing lights its facts in the text beside the stage (data-fact on the
+   * scene's element, touched only when the step changes), and the scene's labels follow its
+   * parts on screen (a transform written only when one moves).
+   */
+  const labelLayer = document.querySelector<HTMLElement>(".scene-labels");
+  let labels: { el: HTMLElement; spec: SceneLabel; x: number; y: number; on: boolean }[] = [];
+  let labelsFor: SceneInfo | null = null;
+  let factEl: HTMLElement | null = null;
+  let factKey = "";
+  const showFacts = (el: HTMLElement | null, facts: number[]) => {
+    const key = reduce ? "" : facts.join(" ");
+    if (el === factEl && key === factKey) return;
+    if (factEl && factEl !== el) delete factEl.dataset.fact;
+    factEl = el;
+    factKey = key;
+    if (!el) return;
+    if (key) el.dataset.fact = key;
+    else delete el.dataset.fact;
+  };
+  const buildLabels = (scene: SceneInfo | null, script: SceneScript | undefined) => {
+    labelsFor = scene;
+    labels = [];
+    if (!labelLayer) return;
+    labelLayer.replaceChildren(
+      ...(script?.labels ?? []).map((spec) => {
+        const el = document.createElement("span");
+        el.className = "scene-label";
+        el.dataset.side = spec.side ?? "above";
+        el.textContent = spec.text;
+        labels.push({ el, spec, x: NaN, y: NaN, on: false });
+        return el;
+      }),
+    );
+  };
+  const tellStory = (s: SceneState, dt: number) => {
+    const scene = current === BOOT ? null : (s.scenes[current] ?? null);
+    const script = scene ? scripts[scene.kind] : undefined;
+    if (scene !== labelsFor) buildLabels(scene, script);
+    if (!script || !scene) {
+      showFacts(null, []);
+      return;
+    }
+    const since = time - shared.uSwitch.value - 0.5;
+    let loop = Math.floor(Math.max(0, since) / script.length);
+    let story = Math.max(0, since) - loop * script.length;
+    if (reduce) {
+      story = script.still;
+      loop = 0;
+    }
+    shared.uStory.value = story;
+    shared.uLoop.value = loop;
+    const k = stepAt(script, story);
+    const w = shared.uStepW.value;
+    for (let j = 0; j < 4; j++) w[j] = reduce ? 1 : damp(w[j], j === k ? 1 : 0, 5, dt);
+    showFacts(scene.el, script.steps[k].facts);
+
+    // Labels: on once the shape has landed, each in its step.
+    const st = stageOf(scene);
+    const [ry, rx] = shared.uRot.value;
+    for (const l of labels) {
+      const on = since > 0.1 && (l.spec.step === undefined || l.spec.step === k || reduce);
+      if (on) {
+        const local = typeof l.spec.at === "function" ? l.spec.at(loop) : l.spec.at;
+        const q = rotY(ry, rotX(rx, script.place(local, shared.uTime.value)));
+        const persp = CAM_Z / (CAM_Z - q[2] * st[2]);
+        const x = vw / 2 + ((st[0] + q[0] * st[2]) * persp) / wpp;
+        const y = vh / 2 - ((st[1] + q[1] * st[2]) * persp) / wpp;
+        if (!(Math.abs(x - l.x) <= 0.5 && Math.abs(y - l.y) <= 0.5)) {
+          l.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          l.x = x;
+          l.y = y;
+        }
+      }
+      if (on !== l.on) {
+        l.on = on;
+        l.el.classList.toggle("on", on);
+      }
+    }
   };
 
   /* A new scene: match the dots to it, then send them. Until the match is back (a frame or
@@ -728,11 +839,7 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     } else if (s.active !== current && matching < 0) {
       beginSwitch(s.active);
     }
-    if (current !== roomFor) {
-      // The room tells a ten-second story: start it from the top each time it comes on.
-      roomFor = current;
-      if (current !== BOOT && s.scenes[current]?.kind === "room") shared.uRoomStart.value = time;
-    }
+    tellStory(s, dt);
     const B = spec(current);
     const stB = B.stage;
     posU.uShiftB.value = lastB ? [stB[0] - lastB[0], stB[1] - lastB[1], 0] : [0, 0, 0];
@@ -790,6 +897,8 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     stopTick();
     stopScenes();
     themeWatch.disconnect();
+    showFacts(null, []);
+    labelLayer?.replaceChildren();
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerdown", onDown);
     window.removeEventListener("pointerup", onUp);

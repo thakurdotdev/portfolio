@@ -43,6 +43,7 @@ export default function Page() {
         <span className="boot-caret" />
       </div>
       <World />
+      <div className="scene-labels" aria-hidden="true" />
       <div id="top" className="min-h-screen overflow-x-clip bg-bg text-fg">
         <SiteNav />
         <SceneRail />

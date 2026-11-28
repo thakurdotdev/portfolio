@@ -4,7 +4,7 @@
  */
 export function Facts({ items, className = "" }: { items: string[]; className?: string }) {
   return (
-    <ul className={`border-t border-line-strong ${className}`}>
+    <ul className={`facts border-t border-line-strong ${className}`}>
       {items.map((f) => (
         <li key={f} className="border-b border-line py-2.5 text-body font-medium">
           {f}
