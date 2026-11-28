@@ -772,7 +772,8 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
     const st = stageOf(scene);
     const [ry, rx] = shared.uRot.value;
     for (const l of labels) {
-      const on = since > 0.1 && (l.spec.step === undefined || l.spec.step === k || reduce);
+      // Reduced motion shows the settled shape, so only the labels that hold in every step.
+      const on = since > 0.1 && (l.spec.step === undefined || (!reduce && l.spec.step === k));
       if (on) {
         const local = typeof l.spec.at === "function" ? l.spec.at(loop) : l.spec.at;
         const q = rotY(ry, rotX(rx, script.place(local, shared.uTime.value)));

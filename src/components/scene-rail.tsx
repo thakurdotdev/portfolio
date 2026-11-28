@@ -37,12 +37,16 @@ export function SceneRail() {
           <li key={i}>
             <button
               type="button"
-              onClick={() => scrollToEl(it.el)}
+              onClick={(e) => {
+                scrollToEl(it.el);
+                // A clicked pip would keep its name up by focus; only the current one should.
+                if (e.detail > 0) e.currentTarget.blur();
+              }}
               aria-current={i === active ? "step" : undefined}
               className="group flex cursor-pointer items-center gap-3 py-1 text-label font-mono"
             >
               <span
-                className={`translate-x-1 opacity-0 transition-[opacity,transform] duration-300 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 ${
+                className={`rail-label translate-x-1 opacity-0 transition-[opacity,transform] duration-300 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 ${
                   i === active ? "min-[112.5rem]:translate-x-0 min-[112.5rem]:opacity-100" : ""
                 }`}
               >

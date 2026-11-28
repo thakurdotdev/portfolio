@@ -456,6 +456,13 @@ html[data-intro="play"] .scene-labels {
   }
 }
 
+/* The scene rail names one scene at a time: the one pointed at while the rail is hovered,
+   otherwise the current one. */
+.rail:hover li:not(:hover) .rail-label,
+.rail:focus-within:not(:hover) li:not(:focus-within) .rail-label {
+  opacity: 0;
+}
+
 /* Back to the top: the site's dot, grown into a button. */
 .to-top {
   transition: transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);

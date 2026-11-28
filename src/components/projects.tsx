@@ -209,7 +209,21 @@ function ProjectText({
         )}
       </p>
 
-      <Facts items={project.facts} className="mt-8 lg:mt-7" />
+      <Facts
+        items={project.facts.map((f, i) =>
+          project.factLinks?.[i] ? (
+            <>
+              {f}{" "}
+              <a href={project.factLinks[i]} target="_blank" rel="noopener noreferrer" className="link font-normal text-muted">
+                benchmark
+              </a>
+            </>
+          ) : (
+            f
+          ),
+        )}
+        className="mt-8 lg:mt-7"
+      />
 
       <p className="project-desc mt-6 max-w-[62ch] text-body text-muted lg:mt-5">{project.desc}</p>
 

@@ -7,7 +7,7 @@ import { StageHead } from "./stage-head";
 import { categorizedSkills, experienceChapters, workExperience, type ExperienceChapter } from "@/constants";
 
 const monthFmt = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
-const fmt = (iso: string) => (iso === "Present" ? "now" : monthFmt.format(new Date(iso)));
+const fmt = (iso: string) => monthFmt.format(new Date(iso));
 const monthIndex = (d: Date) => d.getUTCFullYear() * 12 + d.getUTCMonth();
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -16,8 +16,10 @@ function buildMonths() {
   const roles = workExperience[0].roles;
   const first = new Date(roles[roles.length - 1].startDate);
   const internEnd = new Date(roles[roles.length - 1].endDate);
-  // Counted up to the build date, so server and client render the same pips.
-  const total = monthIndex(new Date(process.env.NEXT_PUBLIC_BUILD_DATE ?? Date.now())) - monthIndex(first) + 1;
+  // Up to the last month of the job (Nov 2026), or the build date if that is earlier, so
+  // server and client render the same pips.
+  const end = Math.min(monthIndex(new Date(roles[0].endDate)), monthIndex(new Date(process.env.NEXT_PUBLIC_BUILD_DATE ?? Date.now())));
+  const total = end - monthIndex(first) + 1;
   return Array.from({ length: total }, (_, i) => {
     const date = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + i, 1));
     return { date, i, intern: monthIndex(date) <= monthIndex(internEnd) };

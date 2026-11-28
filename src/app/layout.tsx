@@ -108,7 +108,8 @@ export default function RootLayout({
       "https://linkedin.com/in/thakurdotdev",
     ],
     jobTitle: "Full-Stack Software Engineer",
-    worksFor: {
+    // TODO: `worksFor` for the current role. Netclues ended in Nov 2026.
+    alumniOf: {
       "@type": "Organization",
       name: "Netclues India",
     },
