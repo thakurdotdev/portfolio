@@ -67,8 +67,8 @@ html[data-intro="done"] .boot-cover {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 0.45s ease,
-    visibility 0s linear 0.45s;
+    opacity 0.3s ease,
+    visibility 0s linear 0.3s;
 }
 
 /* While WebGL loads: a caret, where the dots will gather. */

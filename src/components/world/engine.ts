@@ -642,9 +642,10 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
   // The boot sequence (first visit): the command is typed full screen, then becomes the page.
   const BOOT = -1;
   // Kept short: every first-time visitor waits through it before seeing the hero.
-  const TYPE_AT = 0.15;
-  const PER_CHAR = 0.04;
-  const HOLD = 0.5;
+  // About 1 s from the first frame to the hand-over; layout.tsx caps the whole boot at 1.5 s.
+  const TYPE_AT = 0.1;
+  const PER_CHAR = 0.025;
+  const HOLD = 0.3;
   // Seconds of boot shown so far. It advances by real frame time, so a slow device does not
   // stretch the sequence, but at most 0.1s a frame, so a stall (the GPU finishing its shader
   // compiles, a few frames in) pauses the typing instead of skipping it.
@@ -794,6 +795,11 @@ export function startWorld(canvas: HTMLCanvasElement, opts: { portrait: string; 
   /* A new scene: match the dots to it, then send them. Until the match is back (a frame or
      two) they stay in the last scene. */
   const beginSwitch = (i: number) => {
+    if (posVar.material === bootPos && compiled) {
+      // Leaving the boot: the full passes are ready, so match on them.
+      posVar.material = fullPos;
+      velVar.material = fullVel;
+    }
     if (reduce || !probeRT || posVar.material !== fullPos) {
       switchTo(i, false);
       return;
