@@ -128,6 +128,11 @@ void svLink(float g, out vec3 a, out vec3 b, out vec3 e) {
   b = (a + e) * 0.5;
 }
 
+/* The call's arc, from the laptop's screen over the room to the phone on the right. */
+const vec3 SV_CALL_A = vec3(-0.68, 0.4, 0.0);
+const vec3 SV_CALL_B = vec3(0.68, 0.4, 0.0);
+const vec3 SV_CALL_C = vec3(0.0, 0.94, 0.0);
+
 /* Seconds of the song played by time T of the story (paused 9.1 to 11.7). */
 float svPlayed(float T) {
   return T < 9.1 ? T : T < 11.7 ? 9.1 : T - 2.6;
@@ -339,12 +344,6 @@ vec3 form(int k, float t, out float s, out float a) {
     float flash = exp(-pow((T - 8.75) / 0.09, 2.0)) + exp(-pow((T - 11.35) / 0.09, 2.0));
     // The call: on between 4.6 and 7.9.
     float call = smoothstep(4.6, 4.9, T) * (1.0 - smoothstep(7.6, 7.9, T));
-    vec2 lc, ls, rc, rs;
-    svDevice(0.0, lc, ls);
-    svDevice(1.0, rc, rs);
-    vec3 callA = vec3(lc.x + ls.x * 0.5 + 0.03, lc.y + 0.06, 0.0);
-    vec3 callB = vec3(rc.x - rs.x * 0.5 - 0.03, rc.y + 0.06, 0.0);
-    vec3 callC = vec3(0.0, SV_C.y + 0.6, 0.0);
     vec3 p;
 
     if (sd.z < 0.27) {
@@ -477,7 +476,7 @@ vec3 form(int k, float t, out float s, out float a) {
         p += j;
       } else if (call > 0.0 && T < 8.0) {
         float pr = fract(sd.y + t * 0.7);
-        p = (sd.w < 0.5 ? bez(callA, callC, callB, pr) : bez(callB, callC, callA, pr)) + j * 0.5;
+        p = (sd.w < 0.5 ? bez(SV_CALL_A, SV_CALL_C, SV_CALL_B, pr) : bez(SV_CALL_B, SV_CALL_C, SV_CALL_A, pr)) + j * 0.5;
         a = call * smoothstep(0.0, 0.08, pr) * (1.0 - smoothstep(0.92, 1.0, pr));
       } else {
         // wait, unseen, where the next tap starts
@@ -500,7 +499,7 @@ vec3 form(int k, float t, out float s, out float a) {
         s = 0.6;
         a = (1.0 - u) * 0.8;
       } else {
-        p = bez(callA, callC, callB, sd.y);
+        p = bez(SV_CALL_A, SV_CALL_C, SV_CALL_B, sd.y);
         s = 0.45;
         a = 0.3 * call;
       }
@@ -912,11 +911,13 @@ vec3 form(int k, float t, out float s, out float a) {
 
 /* The seed a dot plays in the current scene. At a switch every dot is given the target
    nearest to where it is (engine.ts matches them), so it takes over that target's seed. */
-void loadSeed(vec2 suv, float id) {
+void loadSeed(vec2 suv, float id, int k) {
   sd = texture2D(tSeed, suv);
-  pt = texture2D(tPortrait, suv);
-  ck = texture2D(tClock, suv);
-  tx = texture2D(tText, suv);
+  // Only the shapes laid out on the CPU need their layout; k is the same for every dot, so
+  // the skipped reads cost nothing.
+  pt = k == 1 ? texture2D(tPortrait, suv) : vec4(0.0, 0.0, 0.0, -1.0);
+  ck = k == 7 ? texture2D(tClock, suv) : vec4(0.0);
+  tx = k == 13 ? texture2D(tText, suv) : vec4(0.0);
   aId = id;
 }
 
@@ -924,7 +925,7 @@ void loadDot(vec2 uv) {
   ex = texture2D(tExtra, uv);
   fl = texture2D(tFly, uv);
   float id = floor(fl.w);
-  loadSeed((vec2(mod(id, resolution.x), floor(id / resolution.x)) + 0.5) / resolution.xy, id);
+  loadSeed((vec2(mod(id, resolution.x), floor(id / resolution.x)) + 0.5) / resolution.xy, id, uKindB);
 }
 
 vec3 target(int k, vec3 st, float alpha, float t, out float s, out float a) {
@@ -968,19 +969,22 @@ ${FORMS}
 void main() {
   vec2 uv = gl_FragCoord.xy / resolution.xy;
   float s, a;
-  if (uProbe > 0.5) {
-    // Not part of the simulation: one pass at a switch, read back by engine.ts.
+  // Probe mode is not part of the simulation: one pass at a switch, read back by engine.ts.
+  // It shares the one call to target(), so form() is compiled into this pass only once.
+  bool probe = uProbe > 0.5;
+  if (probe) {
     ex = texture2D(tExtra, uv);
-    loadSeed(uv, floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x));
-    vec3 T = target(uKindP, uStageP, uAlphaP, uTime, s, a);
+    loadSeed(uv, floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x), uKindP);
+  } else {
+    loadDot(uv);
+  }
+  vec3 T = target(probe ? uKindP : uKindB, probe ? uStageP : uStageB, probe ? uAlphaP : uAlphaB, uTime, s, a);
+  if (probe) {
     gl_FragColor = vec4(T, a);
     return;
   }
-  loadDot(uv);
   vec4 P = texture2D(tPos, uv);
   vec4 V = texture2D(tVel, uv);
-
-  vec3 T = target(uTime, s, a);
   vec3 d = T - P.xyz;
 
   // A spring, a little loose, so dots overshoot and settle. Typed characters snap into
