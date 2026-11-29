@@ -10,7 +10,8 @@ export const personalInfo = {
   /** Hero subtitle, under the name. */
   headline: "Full-Stack Software Engineer — Node.js, TypeScript, Bun, React",
   email: "pankaj@thakur.dev",
-  company: "Netclues India",
+  // TODO: current role. Netclues ended in Nov 2026; add the new employer here, and back to the
+  // hero's credits ("Now at") and the JSON-LD `worksFor` in app/layout.tsx.
 };
 
 export interface Project {
@@ -33,6 +34,8 @@ export interface Project {
   image: StaticImageData;
   /** Three short, verifiable facts, each on its own hairline. */
   facts: string[];
+  /** A page backing a fact's claim, shown as a link after that fact. */
+  factLinks?: Record<number, string>;
   /** The shape the dots take while this project is on screen (see components/world/shaders.ts). */
   scene: "tunnel" | "supervisor" | "room" | "pipeline";
 }
@@ -54,14 +57,16 @@ export const projects: Project[] = [
   {
     title: "pm0",
     subtitle: "Drop-in PM2-Compatible Process Supervisor",
-    architecture: "Unix Socket IPC & Kernel-Level Process Supervisor",
+    architecture: "Unix Socket IPC & cgroups-based Process Supervisor",
     desc: "Process supervision with cgroups v2 resource limits and zero-downtime SO_REUSEPORT rolling reloads, as a drop-in PM2-compatible replacement. 77% lower idle memory than PM2 (16 MB vs 69 MB), sub-40ms CLI execution at 500 apps, and zero runtime dependencies in a single static Go binary. Powers ShipYard's default runtime.",
     blurb: "A drop-in PM2 replacement with 77% lower idle memory. Powers ShipYard's default runtime.",
-    tech: ["Go", "Linux Kernel", "cgroups v2", "Unix Sockets", "IPC", "CLI"],
+    tech: ["Go", "cgroups v2", "Unix Sockets", "IPC", "CLI"],
     repo: "https://github.com/thakurdotdev/pm0",
     live: "https://pm0.thakur.dev",
     image: pm0Shot,
     facts: ["~16 MB idle daemon", "77% less memory than PM2", "Sub-40 ms status"],
+    // TODO: link the "77% less memory" claim to a benchmark page once it exists, e.g.
+    // factLinks: { 1: "https://pm0.thakur.dev/benchmark" },
     scene: "supervisor",
   },
   {
@@ -71,7 +76,7 @@ export const projects: Project[] = [
     desc: "Exposes localhost web servers, APIs, WebSockets, and webhooks to the public internet via a single command with automatic TLS termination and zero CLI installation. Supports Ed25519/RSA public key auth, persistent subdomains, and real-time HTTP traffic inspection.",
     blurb:
       "Share localhost with one command. Automatic TLS, subdomains and live traffic inspection.",
-    tech: ["Golang", "OpenSSH", "Next.js", "TypeScript", "PostgreSQL", "Bun"],
+    tech: ["Go", "OpenSSH", "Next.js", "TypeScript", "PostgreSQL", "Bun"],
     repo: "https://github.com/thakurdotdev/tunl",
     live: "https://tunl.online",
     image: tunlShot,
@@ -111,7 +116,7 @@ export const workExperience = [
       {
         title: "Full-Stack Software Engineer",
         startDate: "2024-09-01",
-        endDate: "Present",
+        endDate: "2026-11-30",
         highlights: [
           {
             title: "ECCB OFC Complaint Management Portal",

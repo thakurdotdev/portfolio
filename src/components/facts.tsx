@@ -2,11 +2,11 @@
  * The three facts of a project or chapter, one per hairline. The same list everywhere, so a
  * project and a piece of work read the same way.
  */
-export function Facts({ items, className = "" }: { items: string[]; className?: string }) {
+export function Facts({ items, className = "" }: { items: React.ReactNode[]; className?: string }) {
   return (
-    <ul className={`border-t border-line-strong ${className}`}>
-      {items.map((f) => (
-        <li key={f} className="border-b border-line py-2.5 text-body font-medium">
+    <ul className={`facts border-t border-line-strong ${className}`}>
+      {items.map((f, i) => (
+        <li key={i} className="border-b border-line py-2.5 text-body font-medium">
           {f}
         </li>
       ))}

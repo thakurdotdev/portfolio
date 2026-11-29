@@ -43,6 +43,7 @@ export default function Page() {
         <span className="boot-caret" />
       </div>
       <World />
+      <div className="scene-labels" aria-hidden="true" />
       <div id="top" className="min-h-screen overflow-x-clip bg-bg text-fg">
         <SiteNav />
         <SceneRail />
@@ -54,7 +55,7 @@ export default function Page() {
             <ProjectsFlow onWatch={setActiveVideo} />
           </Section>
 
-          <Section id="experience" label="Experience" note="In India, since February 2024.">
+          <Section id="experience" label="Experience" note="In India, February 2024 to November 2026.">
             <Experience />
           </Section>
 

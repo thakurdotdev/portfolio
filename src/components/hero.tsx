@@ -146,11 +146,8 @@ export function Hero() {
               ))}
             </dd>
           </div>
+          {/* TODO: a "Now at" credit for the current role (see personalInfo in constants). */}
           <div className="settle" style={d(880)}>
-            <dt className="text-dim">Now at</dt>
-            <dd>{personalInfo.company}</dd>
-          </div>
-          <div className="settle" style={d(960)}>
             <dt className="text-dim">Based in</dt>
             <dd>India</dd>
           </div>

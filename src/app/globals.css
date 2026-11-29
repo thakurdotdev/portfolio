@@ -17,6 +17,9 @@
   --dim: #6e6e6e;
   --accent: var(--fg);
   --accent-fg: var(--bg);
+  /* The one colour, and only for what moves through a scene (a request, a job, a packet),
+     so the direction of flow reads at a glance. Everything else stays ink. */
+  --flow: #e5481e;
 
   /* When the hero starts its entrance: right away, or after the boot sequence. */
   --t0: 0.1s;
@@ -30,6 +33,7 @@
   --fg: #f2f2f2;
   --muted: #a3a3a3;
   --dim: #7d7d7d;
+  --flow: #ff6a3d;
 
   color-scheme: dark;
 }
@@ -63,8 +67,8 @@ html[data-intro="done"] .boot-cover {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 0.45s ease,
-    visibility 0s linear 0.45s;
+    opacity 0.3s ease,
+    visibility 0s linear 0.3s;
 }
 
 /* While WebGL loads: a caret, where the dots will gather. */
@@ -98,14 +102,24 @@ html[data-intro="done"] .boot-cover {
   --color-line: color-mix(in oklab, var(--fg) 12%, transparent);
   --color-line-strong: color-mix(in oklab, var(--fg) 24%, transparent);
   --color-soft: color-mix(in oklab, var(--fg) 5%, transparent);
+}
 
-  /* The small end of the type scale. Everything under the display sizes uses one of these. */
+/* The small end of the type scale. Everything under the display sizes uses one of these.
+   Not inline, so the steps can grow on wide screens, where body copy read too small. */
+@theme {
   --text-label: 0.75rem;
   --text-label--line-height: 1.4;
   --text-meta: 0.875rem;
   --text-meta--line-height: 1.5;
   --text-body: 0.9375rem;
   --text-body--line-height: 1.6;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-meta: 0.9375rem;
+    --text-body: 1.0625rem;
+  }
 }
 
 @layer base {
@@ -297,10 +311,114 @@ html[data-intro="done"] .boot-cover {
   opacity: 1;
 }
 
+/* Tiny names on a scene's parts, placed by the engine over the canvas. */
+.scene-labels {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.scene-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.75rem;
+  line-height: 1;
+  color: var(--muted);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.scene-label.on {
+  opacity: 1;
+}
+
+.scene-label[data-side="above"] {
+  translate: -50% calc(-100% - 6px);
+}
+
+.scene-label[data-side="below"] {
+  translate: -50% 6px;
+}
+
+.scene-label[data-side="left"] {
+  translate: calc(-100% - 8px) -50%;
+}
+
+.scene-label[data-side="right"] {
+  translate: 8px -50%;
+}
+
+[data-webgl="off"] .scene-labels,
+html[data-intro="play"] .scene-labels {
+  display: none;
+}
+
+/* The facts beside a scene follow its story: the step on screen lights its fact, with the
+   site's dot, and the others step back. */
+.facts > li {
+  position: relative;
+  transition: color 0.35s ease;
+}
+
+.facts > li::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -0.95rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-top: -0.2rem;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+[data-fact] .facts > li {
+  color: var(--dim);
+}
+
+[data-fact~="0"] .facts > li:nth-child(1),
+[data-fact~="1"] .facts > li:nth-child(2),
+[data-fact~="2"] .facts > li:nth-child(3) {
+  color: var(--fg);
+}
+
+[data-fact~="0"] .facts > li:nth-child(1)::before,
+[data-fact~="1"] .facts > li:nth-child(2)::before,
+[data-fact~="2"] .facts > li:nth-child(3)::before {
+  transform: none;
+}
+
 /* Stages are where the shapes are drawn. They can be turned by dragging; vertical
    swipes still scroll. */
 .stage {
   touch-action: pan-y;
+}
+
+/* Phones: a chapter's stage sticks under the header while its text scrolls up beneath it, so
+   the fact that lights up and the step that lights it are on screen together. It lets go
+   at the end of the chapter. */
+.stage-phone {
+  aspect-ratio: 5 / 4;
+}
+
+@media (max-width: 1023.98px) {
+  [data-webgl="on"] .stage-phone {
+    position: sticky;
+    top: 4rem;
+    z-index: 1;
+    aspect-ratio: auto;
+    height: min(80vw, 42svh);
+    background: var(--bg);
+    /* The text slides under a soft edge, not a hard line. */
+    box-shadow: 0 12px 12px -6px var(--bg);
+  }
 }
 
 [data-webgl="on"] .stage[data-drag] {
@@ -336,6 +454,13 @@ html[data-intro="done"] .boot-cover {
   [data-webgl="off"] .chapter-facts {
     display: none;
   }
+}
+
+/* The scene rail names one scene at a time: the one pointed at while the rail is hovered,
+   otherwise the current one. */
+.rail:hover li:not(:hover) .rail-label,
+.rail:focus-within:not(:hover) li:not(:focus-within) .rail-label {
+  opacity: 0;
 }
 
 /* Back to the top: the site's dot, grown into a button. */

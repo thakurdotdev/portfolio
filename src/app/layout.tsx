@@ -108,7 +108,8 @@ export default function RootLayout({
       "https://linkedin.com/in/thakurdotdev",
     ],
     jobTitle: "Full-Stack Software Engineer",
-    worksFor: {
+    // TODO: `worksFor` for the current role. Netclues ended in Nov 2026.
+    alumniOf: {
       "@type": "Organization",
       name: "Netclues India",
     },
@@ -140,10 +141,10 @@ export default function RootLayout({
           Scroll reveals hide content only when JS is there to show it again. The boot sequence
           (pm0 start portfolio) plays once per tab on the home page, and not for section links or
           reduced motion.
-          WebGL ends it, and any scroll, key or tap skips it. The watchdog only makes sure the
-          page never stays covered: it counts visible time only, gives WebGL 2.5s to draw its
-          first frame and 5s in all, and marks the boot as seen once it has ended, so a reload
-          mid-boot plays it again.
+          WebGL ends it, and any scroll, key, click or tap skips it. The watchdog caps it: it
+          counts visible time only, gives WebGL 0.8s to draw its first frame (or skips the boot)
+          and 1.5s in all, and marks the boot as seen once it has ended, so a reload mid-boot
+          plays it again. Later visits in the same tab skip it (sessionStorage).
           `data-cfasync="false"` keeps Cloudflare's Rocket Loader from deferring it: deferred, the
           page paints first and the boot cover then drops over a hero that was already showing.
         */}
@@ -151,7 +152,7 @@ export default function RootLayout({
           data-cfasync="false"
           dangerouslySetInnerHTML={{
             __html:
-              "var d=document.documentElement;d.dataset.js='';try{if(sessionStorage.getItem('boot')||location.hash||!/\\/(index\\.html)?$/.test(location.pathname)||matchMedia('(prefers-reduced-motion: reduce)').matches){d.dataset.intro='skip'}else{d.dataset.intro='play';var k=function(){if(d.dataset.intro==='play')d.dataset.intro='done'};['wheel','keydown','pointerdown','touchstart'].forEach(function(e){addEventListener(e,k,{once:true,passive:true})});var w=0,i=setInterval(function(){if(d.dataset.intro!=='play'){sessionStorage.setItem('boot','1');clearInterval(i)}else if(!document.hidden&&(w+=200)>=(d.dataset.webgl?5000:2500)){k()}},200)}}catch(e){d.dataset.intro='skip'}",
+              "var d=document.documentElement;d.dataset.js='';try{if(sessionStorage.getItem('boot')||location.hash||!/\\/(index\\.html)?$/.test(location.pathname)||matchMedia('(prefers-reduced-motion: reduce)').matches){d.dataset.intro='skip'}else{d.dataset.intro='play';var k=function(){if(d.dataset.intro==='play')d.dataset.intro='done'};['wheel','scroll','keydown','pointerdown','touchstart'].forEach(function(e){addEventListener(e,k,{once:true,passive:true})});var w=0,i=setInterval(function(){if(d.dataset.intro!=='play'){try{sessionStorage.setItem('boot','1')}catch(e){}clearInterval(i)}else if(!document.hidden&&(w+=100)>=(d.dataset.webgl?1500:800)){k()}},100)}}catch(e){d.dataset.intro='skip'}",
           }}
         />
       </head>

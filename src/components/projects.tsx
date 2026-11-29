@@ -183,7 +183,7 @@ function ProjectText({
       <p className="hidden text-meta leading-5 text-muted lg:block">{project.architecture}</p>
 
       {/* The phone layout's stage. Hidden on wide screens, where the shared one takes over. */}
-      <div id={`stage-${slug}`} data-drag="" className="stage -mx-5 mt-6 aspect-[5/4] sm:-mx-8 lg:hidden" aria-hidden="true" />
+      <div id={`stage-${slug}`} data-drag="" className="stage stage-phone -mx-5 mt-6 sm:-mx-8 lg:hidden" aria-hidden="true" />
 
       <p className="lead mt-6 max-w-[34ch] lg:mt-5">{project.blurb}</p>
 
@@ -209,7 +209,21 @@ function ProjectText({
         )}
       </p>
 
-      <Facts items={project.facts} className="mt-8 lg:mt-7" />
+      <Facts
+        items={project.facts.map((f, i) =>
+          project.factLinks?.[i] ? (
+            <>
+              {f}{" "}
+              <a href={project.factLinks[i]} target="_blank" rel="noopener noreferrer" className="link font-normal text-muted">
+                benchmark
+              </a>
+            </>
+          ) : (
+            f
+          ),
+        )}
+        className="mt-8 lg:mt-7"
+      />
 
       <p className="project-desc mt-6 max-w-[62ch] text-body text-muted lg:mt-5">{project.desc}</p>
 
@@ -222,7 +236,7 @@ function ProjectText({
                 {
                   term: "Running now",
                   value: (
-                    <span className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-label leading-[inherit] text-fg">
+                    <span className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-label leading-[inherit] text-fg lg:text-meta">
                       {processes.map((p) => (
                         <span key={p.id} className="flex items-center gap-1.5 whitespace-nowrap">
                           <span className="dot" aria-hidden="true" />
